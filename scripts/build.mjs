@@ -80,7 +80,7 @@ function nowFor(item) {
     const title = ev.url ? `<a href="${esc(ev.url)}">${esc(ev.title)}</a>` : esc(ev.title);
     const kind = ev.kind ? `, a ${ev.free ? 'free ' : ''}${ev.kind}` : '';
     const free = !ev.kind && ev.free ? ' Free.' : '';
-    const tail = `${kind}, ${shortDate(ev.date)} at ${ev.place}.${free}`;
+    const tail = `${kind}, ${shortDate(ev.date)}, at ${ev.place}.${free}`;
     return { html: `Next up: ${title}${esc(tail)}`, text: `Next up: ${ev.title}${tail}` };
   }
   return { html: esc(item.now), text: item.now };
@@ -90,9 +90,9 @@ function nowForMe() {
   const [a, b] = upcoming;
   if (!a) return { html: esc(P.now), text: P.now };
   let t;
-  if (!b) t = `Hosting ${a.short || a.title} on ${shortDate(a.date)} at ${a.place}.`;
-  else if (a.place === b.place) t = `Hosting ${a.short || a.title} on ${shortDate(a.date)} and ${b.short || b.title} on ${shortDate(b.date)}, both at ${a.place}.`;
-  else t = `Hosting ${a.short || a.title} on ${shortDate(a.date)} at ${a.place}, and ${b.short || b.title} on ${shortDate(b.date)} at ${b.place}.`;
+  if (!b) t = `Hosting ${a.short || a.title} on ${shortDate(a.date)}, at ${a.place}.`;
+  else if (a.place === b.place) t = `Hosting ${a.short || a.title} on ${shortDate(a.date)}, and ${b.short || b.title} on ${shortDate(b.date)}, both at ${a.place}.`;
+  else t = `Hosting ${a.short || a.title} on ${shortDate(a.date)}, at ${a.place}, and ${b.short || b.title} on ${shortDate(b.date)}, at ${b.place}.`;
   return { html: esc(t), text: t };
 }
 
@@ -245,6 +245,9 @@ const MARKS = {
 const ICON = {
   mail: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
   phone: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
+  // Brand marks (Simple Icons paths), filled with the button's text colour.
+  linkedin: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>',
+  x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg>',
 };
 
 const allItems = [...hub.projects.map((p) => ({ ...p, kind: 'Project' })), ...hub.lab.map((p) => ({ ...p, kind: 'Experiment' }))];
@@ -297,8 +300,8 @@ function rowHtml(p, lab) {
 
 const reachButtons = [
   `<a class="btn btn-mail" href="mailto:${esc(C.email)}">${ICON.mail}${esc(C.email)}</a>`,
-  `<a class="btn btn-li" href="${esc(C.linkedin)}"><span aria-hidden="true" class="glyph">in</span>Message on LinkedIn</a>`,
-  `<a class="btn btn-x" href="${esc(C.x)}"><span aria-hidden="true" class="glyph">X</span>DM ${esc(C.xHandle)}</a>`,
+  `<a class="btn btn-li" href="${esc(C.linkedin)}">${ICON.linkedin}Message on LinkedIn</a>`,
+  `<a class="btn btn-x" href="${esc(C.x)}">${ICON.x}DM ${esc(C.xHandle)}</a>`,
   tel ? `<a class="btn btn-call" href="${tel}">${ICON.phone}Call my AI assistant ${esc(C.agentPhone)}</a>` : '',
 ].join('\n        ');
 
@@ -607,7 +610,7 @@ function statusLabel(p) { return p.statusLabel || STATUS_LABEL[p.status] || p.st
 function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
-function shortDate(iso) { const [, m, d] = iso.split('-').map(Number); return `${MONTHS[m - 1].slice(0, 3)} ${d}`; }
+function shortDate(iso) { const [y, m, d] = iso.split('-').map(Number); return `${MONTHS[m - 1].slice(0, 3)} ${d}, ${y}`; }
 function longDate(iso) { const [y, m, d] = iso.split('-').map(Number); return `${MONTHS[m - 1]} ${d}, ${y}`; }
 function hostPath(u) { return u.replace(/^mailto:/, '').replace(/^https?:\/\//, '').replace(/\/$/, ''); }
 function numberWord(n) { return ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] || String(n); }
@@ -675,7 +678,7 @@ h2:focus{outline:none}
 .reach-in{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:center;background:var(--card);border:1.5px solid var(--line);border-radius:24px;padding:14px 16px 14px 28px}
 .btns{display:flex;flex-wrap:wrap;gap:10px}
 .btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 20px;border-radius:999px;font-weight:800;font-size:15px;text-decoration:none}
-.btn .glyph{font-weight:900;font-size:15px}
+.btn svg{flex:none}
 .btn-mail,.btn-mail:hover{background:var(--sun);color:var(--ink)}
 .btn-li,.btn-li:hover{background:#0A66C2;color:#fff}
 .btn-x,.btn-x:hover{background:#000;color:#fff}

@@ -75,6 +75,12 @@ If the hook is ever deleted or replaced, put the new URL in with
 of the repo. `env -u CLOUDFLARE_API_TOKEN` is there because the token exported in `~/.zshrc`
 can't see any account.
 
+**When AICV News publishes (2026-11-28):** the `aicv-news` repo's workflow
+`.github/workflows/notify-org.yml` fires a second hook, `aicv-news-publish` (branch `main`),
+about three minutes after every push to its `main`, so the headline on the map updates the
+same day a piece goes out. Its URL lives only in the `aicv-news` repo secret
+`AICV_CO_DEPLOY_HOOK`.
+
 ## Files
 
 ```
