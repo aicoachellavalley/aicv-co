@@ -519,7 +519,8 @@ function buildJsonLd() {
   const website = { '@type': 'WebSite', '@id': `${SITE}/#website`, url: `${SITE}/`, name: 'aicv.co', publisher: { '@id': sat } };
   const profile = {
     '@type': 'ProfilePage', '@id': `${SITE}/#page`, url: `${SITE}/`, name: hub.site.title, description: hub.site.description,
-    isPartOf: { '@id': `${SITE}/#website` }, mainEntity: { '@id': sat }, dateModified: TODAY,
+    // Scheduled rebuilds refresh feeds and events. The profile's edit time is not tracked.
+    isPartOf: { '@id': `${SITE}/#website` }, mainEntity: { '@id': sat },
   };
   const doc = { '@context': 'https://schema.org', '@graph': [person, ...orgs, videoNode, website, profile] };
   return JSON.stringify(doc, null, 2).replace(/</g, '\\u003c');
