@@ -13,6 +13,8 @@
  *
  * Live data, fetched at build time (never in the browser):
  *   - the latest AICV News headline (a project's "feed" RSS URL) -> that panel's "Right now"
+ *   - the Highway 111 Events calendar (a project's "calendar"): its count, Sat's own events,
+ *     and the next events across the valley; whether its .ics file is live yet
  *   - events: past ones drop off (Pacific time), the next one per project shows on its panel
  * If a feed fails, the build keeps the last good value (read back from the live
  * https://aicv.co/now.json), then falls back to the project's own "now" text. A feed never
@@ -28,6 +30,7 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { isStatusFree } from './entity-rule.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const DIST = join(ROOT, 'dist');
@@ -60,13 +63,33 @@ const feeds = {};
 for (const p of hub.projects.filter((x) => x.feed)) {
   feeds[p.id] = await latestFromFeed(p.feed) || lastGood?.feeds?.[p.id] || null;
 }
-const upcoming = (hub.events || [])
-  .filter((e) => e.date >= TODAY)
-  .sort((a, b) => a.date.localeCompare(b.date));
-const droppedEvents = (hub.events || []).length - upcoming.length;
+const calProject = hub.projects.find((p) => p.calendar) || null;
+const calendar = calProject ? await readCalendar(calProject.calendar) || lastGood?.calendar || null : null;
+const icsLive = calProject ? await calendarFileIsLive(calProject.calendar.ics) : false;
+const isLive = (link) => link.when !== 'ics' || icsLive;
+
+// Sat's own events: the calendar's, plus any in hub.json it doesn't list. When both have one
+// (same title), the calendar gives the date, place and link; hub.json adds the short name,
+// the kind ("demo night"), "free" and which project it belongs to.
+const calendarEvents = calendar?.events || [];
+const allOwn = mergeOwnEvents(hub.events || [], calendarEvents.filter((e) => e.own));
+const upcoming = allOwn.filter(isUpcoming).sort(bySoonest);
+const valleyNext = calendarEvents.filter((e) => !e.own && isUpcoming(e)).sort(bySoonest);
+const droppedEvents = allOwn.length - upcoming.length;
+if (calProject && calendar?.count > 0) {
+  calProject.line = calProject.calendar.countLine.replace('{count}', calendar.count).replace(/^1 (.*?)events\b/, '1 $1event');
+}
 
 // ---------------------------------------------------------------- "Right now" lines
-// Each returns { html, text } so the page and llms.txt say the same thing.
+// Each returns { html, text } so the page and llms.txt say the same thing. Lines about events
+// end with a link to the full calendar.
+const seeAll = calProject
+  ? { html: ` <a class="see-all" href="${esc(calProject.url)}">${esc(calProject.calendar.linkLabel)}</a>`, text: ` ${calProject.calendar.linkLabel}: ${calProject.url}` }
+  : { html: '', text: '' };
+const withSeeAll = (n) => ({ html: n.html + seeAll.html, text: n.text + seeAll.text });
+const titleHtml = (e) => (e.url ? `<a href="${esc(e.url)}">${esc(e.title)}</a>` : esc(e.title));
+const where = (e) => (e.place ? `, at ${e.place}` : e.city ? `, in ${e.city}` : '');
+
 function nowFor(item) {
   if (item.feed && feeds[item.id]) {
     const f = feeds[item.id];
@@ -75,25 +98,41 @@ function nowFor(item) {
       text: `Latest from ${item.name}: “${f.title}” (${f.url})`,
     };
   }
+  if (item.calendar && calendar) return nowForCalendar(item);
   const ev = upcoming.find((e) => e.project === item.id);
   if (ev) {
-    const title = ev.url ? `<a href="${esc(ev.url)}">${esc(ev.title)}</a>` : esc(ev.title);
     const kind = ev.kind ? `, a ${ev.free ? 'free ' : ''}${ev.kind}` : '';
     const free = !ev.kind && ev.free ? ' Free.' : '';
-    const tail = `${kind}, ${shortDate(ev.date)}, at ${ev.place}.${free}`;
-    return { html: `Next up: ${title}${esc(tail)}`, text: `Next up: ${ev.title}${tail}` };
+    const tail = `${kind}, ${shortDate(ev.date)}${where(ev)}.${free}`;
+    return withSeeAll({ html: `Next up: ${titleHtml(ev)}${esc(tail)}`, text: `Next up: ${ev.title}${tail}` });
   }
-  return { html: esc(item.now), text: item.now };
+  const own = { html: esc(item.now), text: item.now };
+  return item.eventsLink ? withSeeAll(own) : own;
+}
+
+// The calendar's own panel: the count, then Sat's events first, then the next across the valley.
+function nowForCalendar(item) {
+  const mine = upcoming.slice(0, 2), others = valleyNext.slice(0, 2);
+  const list = (label, evs) => (evs.length
+    ? {
+      html: ` ${label}: ${evs.map((e) => `${titleHtml(e)}, ${shortDate(e.date)}${esc(where(e))}`).join('; ')}.`,
+      text: ` ${label}: ${evs.map((e) => `${e.title}, ${shortDate(e.date)}${where(e)}`).join('; ')}.`,
+    }
+    : { html: '', text: '' });
+  const count = calendar.count > 0 ? `${calendar.count} upcoming event${calendar.count === 1 ? '' : 's'}.` : item.now;
+  const a = list('From Sat', mine), b = list('Next across the valley', others);
+  return withSeeAll({ html: esc(count) + a.html + b.html, text: count + a.text + b.text });
 }
 
 function nowForMe() {
   const [a, b] = upcoming;
   if (!a) return { html: esc(P.now), text: P.now };
+  const on = (e) => `${e.short || e.title} on ${shortDate(e.date)}`;
   let t;
-  if (!b) t = `Hosting ${a.short || a.title} on ${shortDate(a.date)}, at ${a.place}.`;
-  else if (a.place === b.place) t = `Hosting ${a.short || a.title} on ${shortDate(a.date)}, and ${b.short || b.title} on ${shortDate(b.date)}, both at ${a.place}.`;
-  else t = `Hosting ${a.short || a.title} on ${shortDate(a.date)}, at ${a.place}, and ${b.short || b.title} on ${shortDate(b.date)}, at ${b.place}.`;
-  return { html: esc(t), text: t };
+  if (!b) t = `Hosting ${on(a)}${where(a)}.`;
+  else if (a.place && a.place === b.place) t = `Hosting ${on(a)}, and ${on(b)}, both at ${a.place}.`;
+  else t = `Hosting ${on(a)}${where(a)}, and ${on(b)}${where(b)}.`;
+  return withSeeAll({ html: esc(t), text: t });
 }
 
 // ---------------------------------------------------------------- map layout
@@ -156,8 +195,11 @@ innerOnMap.forEach((p, i) => {
   const t = tallPoint(50 + T_IN * Math.cos(rad(deg)), tallCY + T_IN * Math.sin(rad(deg)));
   mapNodes.push({ ring: 'in', item: p, deg, x: d.x, y: d.y, len: R_IN * KX, t, agents: agents(p.color, i, 5) });
 });
+// The lab sits in the gaps between projects, so a pill never lands on a project's circle. With
+// fewer experiments than gaps, the empty gaps are spread evenly (one spare: at the bottom).
+const labDeg = (i) => (M <= N ? -90 + ((Math.floor(((i + 0.5) * N) / M) + 0.5) * 360) / N : -90 + 180 / M + (i * 360) / M);
 labOnMap.forEach((p, i) => {
-  const deg = -90 + 180 / M + (i * 360) / M;
+  const deg = labDeg(i);
   const d = nodeAt(R_OUT, deg);
   mapNodes.push({ ring: 'out', item: p, deg, x: d.x, y: d.y, len: R_OUT * KX, t: tallLab(i), agents: agents(labColor(p), i + 7, 3) });
 });
@@ -260,7 +302,8 @@ function nodeHtml(n) {
   const p = n.item;
   const vars = `--x:${f2(n.x)}%;--y:${f2(n.y)}%;--tx:${f2(n.t.x)}%;--ty:${f2(n.t.y)}%`;
   if (n.ring === 'in') {
-    return `<a class="node node-in" href="#${p.id}" data-open style="${vars};--nb:${p.color};--nf:${p.text || '#FFF8EA'}" aria-label="${esc(p.name)}, project. Open details."><span class="n-name">${esc(p.name)}</span><span class="n-tag">${esc(p.tag)}</span></a>`;
+    const solid = contrast(p.color, p.text || '#FFF8EA') < 5 ? ';--to:1' : ''; // no fade on the tag when contrast is near the limit
+    return `<a class="node node-in" href="#${p.id}" data-open style="${vars};--nb:${p.color};--nf:${p.text || '#FFF8EA'}${solid}" aria-label="${esc(p.name)}, project. Open details."><span class="n-name">${esc(p.name)}</span><span class="n-tag">${esc(p.tag)}</span></a>`;
   }
   return `<a class="node node-out${p.status === 'completed' ? ' done' : ''}" href="#${p.id}" data-open style="${vars};--c:${labColor(p)}" aria-label="${esc(p.name)}, experiment, ${esc(statusLabel(p))}. Open details."><span class="n-name">${esc(p.name)}</span><span class="n-status">Lab · ${esc(statusLabel(p))}</span></a>`;
 }
@@ -278,7 +321,7 @@ function doodleHtml(d) {
 
 function panelHtml({ id, kind, status, color, name, desc, now, links, isMe }) {
   const img = isMe ? `<img class="p-img" src="${esc(P.portraitWeb)}" alt="" width="165" height="300" loading="lazy" decoding="async">` : '';
-  const ls = links.map((l, i) => `<a class="p-link${i === 0 ? ' primary' : ''}" href="${esc(l.url)}">${esc(l.label)} →</a>`).join('');
+  const ls = links.filter(isLive).map((l, i) => `<a class="p-link${i === 0 ? ' primary' : ''}" href="${esc(l.url)}">${esc(l.label)} →</a>`).join('');
   return `<article class="panel" id="${id}" aria-labelledby="${id}-h" style="--c:${color}">
   <div class="panel-bar" aria-hidden="true"></div>
   <div class="panel-body">
@@ -437,7 +480,7 @@ ${panels}
 <footer class="wrap foot">
   <span class="foot-line">${esc(hub.site.footerLine)}</span>
   <span class="wordmark">aicv<span>.co</span></span>
-  <span class="foot-links"><a href="mailto:${esc(C.email)}">${esc(C.email)}</a>${tel ? `<a href="${tel}">AI assistant ${esc(C.agentPhone)}</a>` : ''}<a href="${esc(C.linkedin)}">LinkedIn</a><a href="${esc(C.x)}">${esc(C.xHandle)}</a><a href="/llms.txt">llms.txt</a></span>
+  <span class="foot-links"><a href="mailto:${esc(C.email)}">${esc(C.email)}</a>${tel ? `<a href="${tel}">AI assistant ${esc(C.agentPhone)}</a>` : ''}<a href="${esc(C.linkedin)}">LinkedIn</a><a href="${esc(C.x)}">${esc(C.xHandle)}</a>${hub.projects.filter((p) => p.footer).map((p) => `<a href="${esc(p.url)}">${esc(p.name)}</a>`).join('')}<a href="/llms.txt">llms.txt</a></span>
 </footer>
 
 <script>
@@ -458,7 +501,7 @@ function buildLlms() {
   L.push('## Projects', '');
   for (const p of hub.projects) {
     L.push(`### ${p.llmsHeading || `${p.name}: ${hostPath(p.url)}`}`, p.llms || p.desc, `- Website: ${p.url}`, `- Right now: ${nowFor(p).text}`);
-    for (const l of p.forAgents || []) L.push(`- ${l.label}: ${l.url}`);
+    for (const l of p.forAgents || []) L.push(`- ${l.label}${isLive(l) ? '' : ', not live yet'}: ${l.url}`);
     L.push('');
   }
   L.push('## Experiments', '');
@@ -469,8 +512,9 @@ function buildLlms() {
     L.push('## Upcoming Events', '');
     for (const e of upcoming) {
       const proj = allItems.find((x) => x.id === e.project);
-      L.push(`- ${longDate(e.date)}: ${e.title}, ${e.place.replace(/^the /, '')}${proj ? ` (${proj.name})` : ''}.${e.free ? ' Free.' : ''}${e.url ? ` ${e.url}` : ''}`);
+      L.push(`- ${longDate(e.date)}: ${e.title}${e.place || e.city ? `, ${(e.place || e.city).replace(/^the /, '')}` : ''}${proj ? ` (${proj.name})` : ''}.${e.free ? ' Free.' : ''}${e.url ? ` ${e.url}` : ''}`);
     }
+    if (calProject) L.push(`- ${calProject.calendar.linkLabel}: ${calProject.url}`);
     L.push('');
   }
   L.push('## Talk', '', `- ${talk.event}, "${talk.title.replace(/[“”]/g, "'")}": https://youtu.be/${talk.youtubeId}`, '');
@@ -517,12 +561,16 @@ function buildJsonLd() {
     thumbnailUrl: `https://i.ytimg.com/vi/${talk.youtubeId}/hqdefault.jpg`, description: talk.summary, creator: { '@id': sat },
   };
   const website = { '@type': 'WebSite', '@id': `${SITE}/#website`, url: `${SITE}/`, name: 'aicv.co', publisher: { '@id': sat } };
+  // Sites Sat makes himself: creator is Sat, and no organization is named.
+  const madeBySat = hub.projects.filter((p) => p.schemaType).map((p) => ({
+    '@type': p.schemaType, '@id': `${p.url}#website`, url: p.url, name: p.name, description: p.llms || p.desc, creator: { '@id': sat },
+  }));
   const profile = {
     '@type': 'ProfilePage', '@id': `${SITE}/#page`, url: `${SITE}/`, name: hub.site.title, description: hub.site.description,
     // Scheduled rebuilds refresh feeds and events. The profile's edit time is not tracked.
     isPartOf: { '@id': `${SITE}/#website` }, mainEntity: { '@id': sat },
   };
-  const doc = { '@context': 'https://schema.org', '@graph': [person, ...orgs, videoNode, website, profile] };
+  const doc = { '@context': 'https://schema.org', '@graph': [person, ...orgs, videoNode, website, ...madeBySat, profile] };
   return JSON.stringify(doc, null, 2).replace(/</g, '\\u003c');
 }
 
@@ -538,7 +586,7 @@ writeFileSync(join(DIST, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
   <url><loc>${SITE}/llms.txt</loc><lastmod>${TODAY}</lastmod></url>
 </urlset>
 `);
-writeFileSync(join(DIST, 'now.json'), JSON.stringify({ builtOn: TODAY, feeds, upcomingEvents: upcoming }, null, 2) + '\n');
+writeFileSync(join(DIST, 'now.json'), JSON.stringify({ builtOn: TODAY, builtAt: new Date().toISOString(), feeds, upcomingEvents: upcoming, calendar, calendarFileLive: icsLive }, null, 2) + '\n');
 
 const offMap = [...hub.projects.slice(INNER_CAP), ...hub.lab.slice(LAB_CAP)].map((p) => p.name);
 const missing = [...(hub.ideas || []), ...(hub.doodles || [])].length - doodles.length;
@@ -548,6 +596,10 @@ console.log(`built dist/ for ${TODAY}: ${N} projects + ${M} lab items on the map
   (missing ? `; ${missing} doodle(s) had no room on the map` : ''));
 for (const p of hub.projects.filter((x) => x.feed)) {
   console.log(`  ${p.name} right now: ${feeds[p.id] ? `“${feeds[p.id].title}”` : `(no feed value; using hub.json "now")`}`);
+}
+
+if (calProject) {
+  console.log(`  ${calProject.name}: ${calendar ? `${calendar.count} upcoming, read ${calendar.fetchedAt}` : '(no calendar value; using hub.json text)'}; calendar file ${icsLive ? 'live' : 'not live, button hidden'}`);
 }
 
 try {
@@ -577,6 +629,10 @@ function validate(h) {
     need(p, ['id', 'name', 'tag', 'status', 'color', 'url', 'line', 'desc', 'now', 'links'], w);
     if (p.color && !hex.test(p.color)) errs.push(`${w}: color must look like #A8401E`);
     if (p.text && !hex.test(p.text)) errs.push(`${w}: text color must look like #FFF8EA`);
+    if (p.calendar) {
+      need(p.calendar, ['json', 'ics', 'countLine', 'linkLabel'], `${w}: calendar`);
+      if (h.projects.findIndex((x) => x.calendar) !== i) errs.push(`${w}: only one project can have a "calendar"`);
+    }
   });
   h.lab.forEach((p, i) => {
     const w = `lab[${i}]${p?.id ? ` ("${p.id}")` : ''}`;
@@ -590,6 +646,7 @@ function validate(h) {
     if (seen.has(p.id)) errs.push(`id "${p.id}" is used twice (or is reserved)`);
     seen.add(p.id);
     if (!Array.isArray(p.links) || !p.links.length) errs.push(`"${p.id}" needs at least one link`);
+    for (const l of [...(p.links || []), ...(p.forAgents || [])]) if (l.when && l.when !== 'ics') errs.push(`"${p.id}": a link's "when" can only be "ics" (hide it until the calendar file is live)`);
   }
   const ids = new Set([...h.projects, ...h.lab].map((p) => p.id));
   (h.ideas || []).forEach((d, i) => {
@@ -619,6 +676,15 @@ function pngSize(file) {
   try { const b = readFileSync(file); return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) }; } catch { return { w: undefined, h: undefined }; }
 }
 
+function contrast(a, b) {
+  const lum = (h) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 function decodeXml(s) {
   return s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
@@ -642,7 +708,7 @@ async function latestFromFeed(url) {
       };
       const t = Date.parse(get('pubDate'));
       return { title: get('title').replace(/\s+/g, ' '), url: get('link'), date: Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10), t: Number.isNaN(t) ? 0 : t };
-    }).filter((i) => i.title && /^https:\/\//.test(i.url));
+    }).filter((i) => i.title && /^https:\/\//.test(i.url) && isStatusFree(`${i.title} ${i.url}`));
     if (!items.length) throw new Error('no items');
     items.sort((a, b) => b.t - a.t);
     const { title, url: link, date } = items[0];
@@ -650,6 +716,78 @@ async function latestFromFeed(url) {
   } catch (e) {
     console.warn(`feed ${url} failed (${e.message}); keeping the last good value`);
     return null;
+  }
+}
+
+// ---- the Highway 111 Events calendar (palmspringscoachella.com/events.json)
+async function readCalendar(cfg) {
+  if (OFFLINE) return null;
+  try {
+    const d = JSON.parse(await fetchText(cfg.json));
+    if (!Number.isInteger(d?.count) || d.count < 0 || !Array.isArray(d.events)) throw new Error('no usable "count" and "events"');
+    const events = d.events.map((e) => calendarEvent(e, cfg)).filter(Boolean).sort(bySoonest);
+    if (d.events.length && !events.length) throw new Error('none of its events could be read');
+    // Sat's own events, plus enough others to last through a few days of failed fetches.
+    const kept = [...events.filter((e) => e.own), ...events.filter((e) => !e.own && isUpcoming(e)).slice(0, 25)];
+    return { count: d.count, updated: tidy(d.updated), fetchedAt: new Date().toISOString(), events: kept };
+  } catch (e) {
+    console.warn(`calendar ${cfg.json} failed (${e.message}); keeping the last good values`);
+    return null;
+  }
+}
+
+function calendarEvent(e, cfg) {
+  const title = tidy(e?.title, 140), date = String(e?.start || '').slice(0, 10), url = String(e?.url || '');
+  if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  // Listings come from outside: one that would trip the entity check is left off the hub.
+  if (!isStatusFree([title, e.venue, e.city, url].join(' | '))) return null;
+  const about = `${title} ${tidy(e.organizer)} ${url}`;
+  const own = e.aicv === true || e.type === 'sat-own' || /\bAI\s*Tinkerers\b|aitinkerers\.org/i.test(about);
+  const city = /^tb[ad]\b/i.test(tidy(e.city)) ? '' : tidy(e.city, 40);
+  const venue = tidy(e.venue).split(',')[0].trim();
+  const known = Object.entries(cfg.places || {}).find(([name]) => venue.toLowerCase() === name.toLowerCase());
+  const place = known ? known[1] : venue && !/^tb[ad]\b|\(/i.test(venue) ? [venue, venue.includes(city) ? '' : city].filter(Boolean).join(', ') : '';
+  return {
+    title, date, end: Number.isNaN(Date.parse(e.end)) ? null : e.end, city,
+    ...(/^https:\/\//.test(url) ? { url } : {}),
+    ...(own ? { own: true, place, project: /tinkerers/i.test(about) ? 'tink' : e.aicv === true || /\bAICV\b|AI Coachella Valley/i.test(about) ? 'comm' : null } : {}),
+    ...(/cancel/i.test(e.status || '') ? { cancelled: true } : {}),
+  };
+}
+
+function mergeOwnEvents(curated, fromCalendar) {
+  const key = (e) => e.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const listed = new Set(fromCalendar.map(key));
+  const merged = fromCalendar.filter((e) => !e.cancelled).map((e) => {
+    const c = curated.find((x) => key(x) === key(e) && x.date === e.date) || curated.find((x) => key(x) === key(e));
+    return c ? { ...e, ...(c.short ? { short: c.short } : {}), ...(c.kind ? { kind: c.kind } : {}), ...(c.free ? { free: true } : {}), project: c.project } : e;
+  });
+  return [...curated.filter((c) => !listed.has(key(c))), ...merged];
+}
+
+// Drops off the day after its date; a calendar event with an end time drops off once it ends.
+function isUpcoming(e) {
+  if (e.cancelled || e.date < TODAY) return false;
+  return process.env.AICV_CO_TODAY || !e.end || Date.parse(e.end) > Date.now();
+}
+function bySoonest(a, b) { return a.date.localeCompare(b.date) || String(a.end || '').localeCompare(String(b.end || '')); }
+function tidy(s, max = 300) {
+  const t = String(s ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim();
+  return t.length <= max ? t : `${t.slice(0, max).replace(/\s+\S*$/, '')}…`;
+}
+
+// "Add to your calendar" shows only while the .ics address returns a real calendar. If it
+// can't be reached at all (a timeout, a server error), the last answer stands.
+async function calendarFileIsLive(url) {
+  if (OFFLINE) return false;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { 'user-agent': 'aicv.co-build (+https://aicv.co)' } });
+    if (r.status >= 500) throw new Error(`HTTP ${r.status}`);
+    const t = r.ok ? (await r.text()).trim() : '';
+    return t.startsWith('BEGIN:VCALENDAR') && t.endsWith('END:VCALENDAR') && t.includes('BEGIN:VEVENT');
+  } catch (e) {
+    console.warn(`calendar file ${url} could not be checked (${e.message}); keeping the last answer`);
+    return lastGood?.calendarFileLive === true;
   }
 }
 
@@ -701,7 +839,7 @@ h2:focus{outline:none}
 .node-in{width:calc(var(--isz) * 1cqw);height:calc(var(--isz) * 1cqw);border-radius:50%;border:3px solid var(--bg);background:var(--nb);color:var(--nf);gap:calc(var(--isz) * .0354cqw);padding:calc(var(--isz) * .0884cqw)}
 .node-in:hover{color:var(--nf)}
 .node-in .n-name{font-weight:900;font-stretch:110%;font-size:calc(var(--isz) * .1237cqw);line-height:1.05}
-.node-in .n-tag{font-weight:600;font-size:calc(var(--isz) * .0792cqw);letter-spacing:.08em;text-transform:uppercase;opacity:.9}
+.node-in .n-tag{font-weight:600;font-size:calc(var(--isz) * .0792cqw);letter-spacing:.08em;text-transform:uppercase;opacity:var(--to,.9)}
 .node-out{max-width:13.01cqw;min-height:44px;padding:.77cqw 1.38cqw;border-radius:999px;background:var(--card);border:2px dashed var(--c);color:var(--ink);gap:.23cqw}
 .node-out:hover{color:var(--ink)}
 .node-out .n-name{font-weight:800;font-size:1.3cqw;line-height:1.1}
@@ -731,6 +869,7 @@ h2:focus{outline:none}
 .p-now{max-width:40rem;padding:18px 22px;background:var(--bg);border-radius:12px}
 .p-now .eyebrow{margin-bottom:6px}
 .p-now p:not(.eyebrow){margin:0;font-size:17px;line-height:1.55}
+.see-all{white-space:nowrap}
 .p-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:4px}
 .p-link{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:999px;font-weight:800;font-size:15px;text-decoration:none;border:2px solid var(--ink);color:var(--ink)}
 .p-link:hover{background:var(--bg);color:var(--ink)}
@@ -790,8 +929,8 @@ h2:focus{outline:none}
 .ring-out{display:none}
 .spoke{top:var(--tcy);width:var(--tlen);transform:rotate(var(--tdeg))}
 .node{left:var(--tx);top:var(--ty)}
-.node-in{width:calc(var(--tisz) * 1cqw);height:calc(var(--tisz) * 1cqw);padding:calc(var(--tisz) * .06cqw);gap:.6cqw}
-.node-in .n-name{font-size:calc(var(--tisz) * .125cqw);font-stretch:88%}
+.node-in{width:calc(var(--tisz) * 1cqw);height:calc(var(--tisz) * 1cqw);padding:calc(var(--tisz) * .03cqw);gap:.6cqw}
+.node-in .n-name{font-size:calc(var(--tisz) * .136cqw);font-stretch:88%}
 .node-in .n-tag{font-size:calc(var(--tisz) * .08cqw)}
 .node-out{max-width:31cqw;padding:1.6cqw 2.8cqw;gap:.5cqw}
 .node-out .n-name{font-size:3.6cqw}

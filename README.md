@@ -18,6 +18,7 @@ Edit `content/hub.json`, or ask Claude Code in plain English, for example:
 | Retire an experiment | set `"status": "completed"` (it stays on the map, faded) or delete the entry |
 | Add a penciled-in idea | `ideas`: `{ "label": "…", "near": "<id of a project or lab item>" }` |
 | Add an event | `events`: `title`, `short`, `date` (YYYY-MM-DD), `place` (as it reads in a sentence: "the Palm Desert ERC"), `project` (id), optional `free`, `kind`, `url`. It shows on that project's panel and drops off the day after its date. |
+| Change how the valley calendar reads | the `events` project's `calendar`: `countLine` (keep `{count}`), `linkLabel`, and `places` (how a venue should read in a sentence) |
 | Turn on the AI phone line | `person.contact.agentPhone`: the number, e.g. `"+1 760 555 0100"`. It then shows in the "Reach me" bar, the footer, llms.txt and the JSON-LD. `null` hides it. |
 
 No coordinates anywhere: the map lays itself out from the lists. If an edit has a mistake
@@ -37,6 +38,18 @@ At build time it pulls the latest AICV News headline (`projects[].feed`) and wor
 event per project. If the feed is down it keeps the last good headline (read from the live
 `https://aicv.co/now.json`), then falls back to that project's `now` text. A feed never breaks
 the build.
+
+It also reads the **Highway 111 Events** calendar (`palmspringscoachella.com/events.json`):
+
+- The count goes in that project's line. Sat's own events (`aicv: true`, `type: "sat-own"`, or
+  anything from AI Tinkerers) lead the event lines; the next events across the valley follow.
+- If an event is in both places, the calendar's date, place and link win, and `hub.json` adds
+  `short`, `kind`, `free` and `project`. So a moved or cancelled event only needs fixing there.
+- "Add to your calendar" appears once `events.ics` returns a real calendar. Until then it is
+  hidden, and llms.txt lists the file as "not live yet".
+- If the calendar can't be read, the last good count and events stay (also from `now.json`).
+- A calendar title or headline that would trip the entity check is left out, so nothing written
+  elsewhere can stop a build.
 
 The last step is the **entity check** (`scripts/check-entity.mjs`): any sentence giving
 nonprofit or fiscal-sponsorship status to something other than aicoachellavalley.org fails the
@@ -87,6 +100,7 @@ same day a piece goes out. Its URL lives only in the `aicv-news` repo secret
 content/hub.json        the one file to edit
 scripts/build.mjs       builds dist/ (Pages runs this)
 scripts/check-entity.mjs  the entity firewall check (the build runs it)
+scripts/entity-rule.mjs   the patterns that check uses
 scripts/check-links.mjs   link checker (run by hand)
 static/                 copied as-is: portrait, favicons, robots.txt, 404.html, older photos
 cron/                   the daily-rebuild Worker

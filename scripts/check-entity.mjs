@@ -8,8 +8,7 @@
  * (homepage repo, scripts/entity-rule.mjs, adopted 2026-10-17), run in STRICT
  * mode: this whole site is about AICV, so a status sentence that names no
  * property is read as being about the hub and must name aicoachellavalley.org.
- * The patterns are copied, not imported (separate repos); if one changes, change
- * both and re-run each repo's controls.
+ * The patterns live in scripts/entity-rule.mjs.
  *
  * SCOPE = every text file the site serves, i.e. the built output in dist/
  * (scripts/build.mjs writes it from content/hub.json), read the way an agent
@@ -22,18 +21,7 @@
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, extname, relative } from 'node:path';
-
-const STATUS = new RegExp([
-  String.raw`fiscal(?:ly)?[\s-]+sponsor\w*`,
-  String.raw`\b501\s*\(\s*c\s*\)`,
-  String.raw`\bNGO\b`,
-  String.raw`\b(?:a|an|the|our|its)\s+non-?profit\b`,
-  String.raw`\bnon-?profit(?:'s|’s)`,
-  String.raw`\bnon-?profit\s+(?:initiative|organi[sz]ation|project|entity|arm|face|side|status|corporation|structure|site|surface|program|programme|org)\b`,
-].join('|'), 'i');
-const ORG_SCOPE = /aicoachellavalley\.org|\bthe \.org\b/i;
-const sentences = (t) => t.split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9"“(])/).map((s) => s.trim()).filter(Boolean);
-const violations = (t) => sentences(t).filter((s) => STATUS.test(s) && !ORG_SCOPE.test(s));
+import { violations } from './entity-rule.mjs';
 
 const ROOT = new URL('../dist/', import.meta.url).pathname;
 if (!existsSync(ROOT)) {

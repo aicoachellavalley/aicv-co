@@ -100,6 +100,7 @@
       "line": "Hands-on AI workshops and community programs",
       "desc": "Hands-on AI workshops for residents, nonprofits, students, and business owners at CSUSB Palm Desert. aicoachellavalley.org is a fiscally sponsored project of Desert Community Foundation.",
       "now": "Workshop dates are on the events page.",
+      "eventsLink": true,
       "links": [
         { "label": "Visit AICV Community", "url": "https://aicoachellavalley.org" },
         { "label": "See workshop dates", "url": "https://aicoachellavalley.org/events" }
@@ -123,6 +124,7 @@
       "line": "Live demos from local AI builders",
       "desc": "The Coachella Valley chapter of a global community of hands-on AI builders. People show what they built, what broke, and how. Demos, not decks.",
       "now": "Demo nights are announced on the chapter page.",
+      "eventsLink": true,
       "links": [{ "label": "Join the chapter", "url": "https://coachella-valley.aitinkerers.org" }],
       "llmsHeading": "AI Tinkerers Coachella Valley: coachella-valley.aitinkerers.org",
       "llms": "The local chapter of a global community of hands-on AI builders. Live demo nights; Sat is a co-organizer."
@@ -183,6 +185,38 @@
       "forAgents": [
         { "label": "Machine-readable summary", "url": "https://sunshine.fm/llms.txt" },
         { "label": "Newsletter", "url": "https://words.sunshine.fm" }
+      ]
+    },
+    {
+      "id": "events",
+      "name": "Highway 111 Events",
+      "tag": "Valley calendar",
+      "status": "Live",
+      "color": "#C9502A",
+      "text": "#FFFFFF",
+      "url": "https://palmspringscoachella.com/events",
+      "line": "Every AI, business and tech event from Palm Springs to Coachella",
+      "desc": "Sat's master calendar of AI, business, tech, networking and civic events across the valley, organized by zone along Highway 111. Built mostly for himself, with help from his agents. Anyone can submit an event.",
+      "now": "The calendar is updated daily.",
+      "calendar": {
+        "json": "https://palmspringscoachella.com/events.json",
+        "ics": "https://palmspringscoachella.com/events.ics",
+        "countLine": "{count} upcoming events from Palm Springs to Coachella",
+        "linkLabel": "See all valley events",
+        "places": { "Entrepreneurial Resource Center": "the Palm Desert ERC" }
+      },
+      "eventsLink": true,
+      "footer": true,
+      "schemaType": "WebSite",
+      "links": [
+        { "label": "See the calendar", "url": "https://palmspringscoachella.com/events" },
+        { "label": "Add to your calendar", "url": "https://palmspringscoachella.com/events.ics", "when": "ics" }
+      ],
+      "llmsHeading": "Highway 111 Events: palmspringscoachella.com/events",
+      "llms": "Sat's master calendar of AI, business, tech, networking and civic events across the Coachella Valley, organized by zone along Highway 111. Built mostly for himself, with help from his agents. Anyone can submit an event.",
+      "forAgents": [
+        { "label": "Events (JSON)", "url": "https://palmspringscoachella.com/events.json" },
+        { "label": "Calendar file (ICS)", "url": "https://palmspringscoachella.com/events.ics", "when": "ics" }
       ]
     }
   ],
