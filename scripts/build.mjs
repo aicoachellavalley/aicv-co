@@ -478,7 +478,7 @@ ${panels}
 </main>
 
 <footer class="wrap foot">
-  <span class="foot-line">${esc(hub.site.footerLine)}</span>
+  <span class="foot-line">${esc(hub.site.footerLine)} · © ${esc(TODAY.slice(0, 4))} ${esc(P.name)}</span>
   <span class="wordmark">aicv<span>.co</span></span>
   <span class="foot-links"><a href="mailto:${esc(C.email)}">${esc(C.email)}</a>${tel ? `<a href="${tel}">AI assistant ${esc(C.agentPhone)}</a>` : ''}<a href="${esc(C.linkedin)}">LinkedIn</a><a href="${esc(C.x)}">${esc(C.xHandle)}</a>${hub.projects.filter((p) => p.footer).map((p) => `<a href="${esc(p.url)}">${esc(p.name)}</a>`).join('')}<a href="/llms.txt">llms.txt</a></span>
 </footer>
