@@ -9,7 +9,7 @@
  *
  * Everything is rendered into plain HTML here, at build time: the map's names, links and
  * panel text are all in the page source, so agents and no-JS crawlers see what people see.
- * The only JavaScript on the page opens the TEDx player and manages focus on the panels.
+ * Browser scripts manage the player and panels and refresh the footer year between builds.
  *
  * Live data, fetched at build time (never in the browser):
  *   - the latest AICV News headline (a project's "feed" RSS URL) -> that panel's "Right now"
@@ -478,7 +478,7 @@ ${panels}
 </main>
 
 <footer class="wrap foot">
-  <span class="foot-line">${esc(hub.site.footerLine)} · © ${esc(TODAY.slice(0, 4))} ${esc(P.name)}</span>
+  <span class="foot-line">${esc(hub.site.footerLine)} · © <span id="copyright-year">${esc(TODAY.slice(0, 4))}</span> ${esc(P.name)}</span>
   <span class="wordmark">aicv<span>.co</span></span>
   <span class="foot-links"><a href="mailto:${esc(C.email)}">${esc(C.email)}</a>${tel ? `<a href="${tel}">AI assistant ${esc(C.agentPhone)}</a>` : ''}<a href="${esc(C.linkedin)}">LinkedIn</a><a href="${esc(C.x)}">${esc(C.xHandle)}</a>${hub.projects.filter((p) => p.footer).map((p) => `<a href="${esc(p.url)}">${esc(p.name)}</a>`).join('')}<a href="/llms.txt">llms.txt</a></span>
 </footer>
@@ -958,6 +958,9 @@ h2:focus{outline:none}
 function JS() {
   return `(function () {
   var root = document.documentElement, opener = null;
+  document.getElementById('copyright-year').textContent = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', year: 'numeric'
+  }).format(new Date());
   document.addEventListener('click', function (e) {
     var a = e.target.closest ? e.target.closest('a[data-open]') : null;
     if (a) opener = a;
